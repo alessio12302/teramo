@@ -141,22 +141,9 @@
   <!-- Foto Piazzola -->
   <div id="piazzolaContainer">
     <img id="piazzolaImg" src="" alt="Piazzola">
-     <div style="
-    margin-top:20px;
-    font-size
-
-
-	
-
-
-	
-:22px;
-    font-weight:bold;
-    color:white;
-  ">
-    Vai alla piazzola descritta
-
-</div>
+    <div style="margin-top:20px; font-size:22px; font-weight:bold; color:white;">
+      Vai alla piazzola descritta
+    </div>
   </div>
 
   <div class="note">
@@ -168,7 +155,6 @@
   </div>
 
   <script>
-
     const button = document.getElementById("openGateBtn");
     const statusMsg = document.getElementById("status");
     const geoErrorMsg = document.getElementById("geoError");
@@ -178,8 +164,49 @@
     const lonConsentita = 13.92359;
     const raggioInMetri = 1000;
 
-    function distanza(lat1, lon1, lat2, lon2) {
+    const COOLDOWN_MS = 40000;
+    const COOLDOWN_KEY = "gateCooldownUntil_VivoTeramo";
 
+    let ultimaPosizione = null;
+    let cooldownTimeout = null;
+
+    function getRemainingCooldown() {
+      const until = Number(localStorage.getItem(COOLDOWN_KEY) || 0);
+      const remaining = until - Date.now();
+      return remaining > 0 ? remaining : 0;
+    }
+
+    function aggiornaStatoCooldown() {
+      const remaining = getRemainingCooldown();
+
+      if (cooldownTimeout) {
+        clearTimeout(cooldownTimeout);
+        cooldownTimeout = null;
+      }
+
+      if (remaining > 0) {
+        button.style.display = "none";
+        button.disabled = true;
+        geoErrorMsg.style.display = "none";
+        boxContainer.style.display = "block";
+
+        cooldownTimeout = setTimeout(() => {
+          localStorage.removeItem(COOLDOWN_KEY);
+          button.disabled = false;
+          statusMsg.style.display = "none";
+          if (ultimaPosizione) {
+            checkAccess(ultimaPosizione.lat, ultimaPosizione.lon);
+          }
+        }, remaining);
+
+        return true;
+      }
+
+      button.disabled = false;
+      return false;
+    }
+
+    function distanza(lat1, lon1, lat2, lon2) {
       const R = 6371e3;
       const rad = Math.PI / 180;
 
@@ -200,98 +227,86 @@
     }
 
     function apriCancello() {
+      if (getRemainingCooldown() > 0) return;
+
+      const until = Date.now() + COOLDOWN_MS;
+      localStorage.setItem(COOLDOWN_KEY, String(until));
 
       button.style.display = "none";
-
+      button.disabled = true;
+      geoErrorMsg.style.display = "none";
       statusMsg.style.display = "block";
 
-      fetch("https://maker.ifttt.com/trigger/VivoTeramo/with/key/gnYYkYK-CXpD4U-5ROjNSCKbsiN5HJ8k8dVPoQklN4U");
+      fetch("https://maker.ifttt.com/trigger/VivoTeramo/with/key/gnYYkYK-CXpD4U-5ROjNSCKbsiN5HJ8k8dVPoQklN4U", {
+        keepalive: true
+      }).catch(() => {});
 
       setTimeout(() => {
-
         statusMsg.style.display = "none";
-
         boxContainer.style.display = "block";
-
       }, 2000);
+
+      aggiornaStatoCooldown();
     }
 
     function mostraPiazzola() {
-
       const box = document.getElementById("boxSelect").value;
-
       const piazzolaContainer = document.getElementById("piazzolaContainer");
       const piazzolaImg = document.getElementById("piazzolaImg");
 
-      if(box === "") {
+      if (box === "") {
         piazzolaContainer.style.display = "none";
         return;
       }
 
-  
-
       piazzolaImg.src = "piazzole/" + box + ".PNG";
-
       piazzolaContainer.style.display = "block";
     }
 
     function checkAccess(lat, lon) {
+      if (aggiornaStatoCooldown()) {
+        return;
+      }
 
-      const distanzaUtente = distanza(
-        lat,
-        lon,
-        latConsentita,
-        lonConsentita
-      );
+      const distanzaUtente = distanza(lat, lon, latConsentita, lonConsentita);
 
       if (distanzaUtente <= raggioInMetri) {
-
         button.style.display = "inline-block";
+        button.disabled = false;
         geoErrorMsg.style.display = "none";
-
       } else {
-
         button.style.display = "none";
-
         geoErrorMsg.style.display = "block";
       }
     }
 
+    // Controlla subito al caricamento se c'è un blocco attivo
+    aggiornaStatoCooldown();
+
     if (navigator.geolocation) {
-
       navigator.geolocation.watchPosition(
-
         (position) => {
-
           const lat = position.coords.latitude;
           const lon = position.coords.longitude;
-
+          ultimaPosizione = { lat, lon };
           checkAccess(lat, lon);
         },
-
         () => {
-
-          geoErrorMsg.textContent =
-            "Errore nella geolocalizzazione.";
-
-          geoErrorMsg.style.display = "block";
+          if (getRemainingCooldown() === 0) {
+            geoErrorMsg.textContent = "Errore nella geolocalizzazione.";
+            geoErrorMsg.style.display = "block";
+          }
         },
-
         {
           enableHighAccuracy: true,
           maximumAge: 10000,
           timeout: 5000
         }
       );
-
     } else {
-
-      geoErrorMsg.textContent =
-        "Browser non supportato.";
-
+      geoErrorMsg.textContent = "Browser non supportato.";
       geoErrorMsg.style.display = "block";
     }
-
   </script>
 
 </body>
